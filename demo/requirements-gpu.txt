@@ -1,0 +1,7 @@
+# GPU (Linux, CUDA 12): the same packages with the CUDA build of torch from PyPI (about 2.5 GB more than the CPU build)
+torch==2.3.1
+transformers==4.57.6
+sentence-transformers==5.7.0
+numpy==1.26.4
+polars==1.17.1
+gradio==5.9.1

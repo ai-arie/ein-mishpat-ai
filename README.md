@@ -9,7 +9,9 @@ benchmark for finding *related* sources, not just translations.
 |---|---|
 | Models | [ein-mishpat-ai-0.6b](https://huggingface.co/ai-arie/ein-mishpat-ai-0.6b) · [ein-mishpat-ai-1.7b](https://huggingface.co/ai-arie/ein-mishpat-ai-1.7b) · [ein-mishpat-ai-14b](https://huggingface.co/ai-arie/ein-mishpat-ai-14b) ([LoRA adapter](https://huggingface.co/ai-arie/ein-mishpat-ai-14b-lora)) |
 | Benchmark | [KesherBench](https://huggingface.co/datasets/ai-arie/KesherBench) |
-| Collection | [ein-mishpat-ai](https://huggingface.co/collections/ai-arie/ein-mishpat-ai-6afc0fa20fb9a883001d53bd) (models and benchmark on one page) |
+| Search index | [ein-mishpat-ai-index](https://huggingface.co/datasets/ai-arie/ein-mishpat-ai-index): 184,648 passages of Tanakh, Mishnah, Bavli, Mishneh Torah and the Hebrew Torah commentaries, with their vectors from each of the three models |
+| Demo | a search app you run on your own computer, no GPU needed: [`demo/`](demo/) ([how to run it](#demo-search-app)) |
+| Collection | [ein-mishpat-ai](https://huggingface.co/collections/ai-arie/ein-mishpat-ai-6afc0fa20fb9a883001d53bd) (models, benchmark and index on one page) |
 | Results | on each model card (with 95% intervals) and on the KesherBench card |
 
 ## What it does
@@ -65,6 +67,24 @@ The reward for honoring father and mother
 To search your own texts: `python scripts/example_search.py --passages my_texts.txt --query "..."` (one passage per
 line). For a large library, encode the passages once on a GPU, store the vectors, and encode only the query at search
 time: a search then encodes only the query, about half a second for the 1.7B on a 16-core CPU.
+
+## Demo: search app
+
+A ready-made search over 184,648 passages, with the published index, so nothing has to be encoded:
+
+```bash
+cd demo
+pip install -r requirements.txt      # best in a fresh virtual environment
+python app.py                        # then open http://127.0.0.1:7860
+python app.py --models 0.6b,1.7b,14b --device cuda   # all three models on one GPU (about 40 GB; install requirements-gpu.txt)
+```
+
+The first start downloads the [index](https://huggingface.co/datasets/ai-arie/ein-mishpat-ai-index) (passages and the 1.7B's vectors, 0.8 GB) and the 1.7B model
+(3.4 GB); it runs on a CPU with about 10 GB of memory, about half a second per search. The 14B needs a GPU. You can choose the kind of search (question, topic, ruling → its sources, …),
+the works to search in, and the order of the results: by similarity, or layer by layer in historical order (Tanakh →
+Mishnah → Talmud → Mishneh Torah → commentaries). A Mishnah that the Talmud prints before discussing it is shown as
+that Mishnah. The search also works without the app (`demo/search.py`). Details, and how to build the index with
+another model or from a fresh Sefaria download (`scripts/build_index.py`): [`demo/README.md`](demo/README.md).
 
 ## What it is good for
 
@@ -140,7 +160,8 @@ Project rules. Code comments refer to them as "project rule N"; rules 1–4 are 
 2. **Split by work:** held-out sets are whole works, not random segments. A link pair is used for training only if both
    sides are in training works.
 3. **Licenses:** only Public Domain, CC0, CC-BY, CC-BY-SA, plus versions that Sefaria lists as "unknown" (used for
-   non-commercial purposes only and not redistributed; see the model cards). No non-commercial translations anywhere.
+   non-commercial purposes only and not redistributed, except the Hebrew text of 1,307 Torah-commentary passages in
+   the search index, marked `unknown` per row; see the model cards). No non-commercial translations anywhere.
 4. **Synthetic text never enters evaluation:** LLM-written text is tagged and kept out of every evaluation set.
 5. **Reproduce before trusting:** the evaluation harness reproduces the published Sefaria leaderboard numbers exactly.
 6. **Same evaluation for every model:** one harness and one config per benchmark, with fixed seeds. Numbers from
@@ -197,6 +218,9 @@ python scripts/eval_sefaria_bench.py <model>      # needs Sefaria/Rabbinic-Hebre
 python scripts/kesher_jobs.py <name> <model> --split test   # encode + evaluate job lists for run_parallel.py
 python scripts/eval_regression.py --config configs/eval/regression_clean.yaml <model>
 python scripts/strict_gold.py                    # test scores counting only answers in held-out works
+
+# 6. the search index of the demo (encodes 184,648 passages; about 15 minutes on one A100)
+python scripts/build_index.py all --model ai-arie/ein-mishpat-ai-1.7b
 ```
 
 Every run writes its resolved config next to its outputs and logs a code hash over `src/` and `configs/`. Seeds are
@@ -209,6 +233,7 @@ fixed. All configs of the final runs are in `configs/train/`.
 | code (this repository) | Apache-2.0 |
 | models | CC BY-NC 4.0 (base models Apache-2.0) |
 | KesherBench | CC BY-SA 4.0; texts keep their own license, given per row |
+| search index | CC BY-SA 4.0; texts keep their own license, given per row ([`ATTRIBUTION.md`](https://huggingface.co/datasets/ai-arie/ein-mishpat-ai-index/blob/main/ATTRIBUTION.md) of the index) |
 | texts | from [Sefaria](https://www.sefaria.org); every version is listed with its license in [`ATTRIBUTION.md`](ATTRIBUTION.md) |
 
 ## Acknowledgements
