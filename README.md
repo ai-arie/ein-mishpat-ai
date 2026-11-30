@@ -1,5 +1,7 @@
 # ein-mishpat-ai
 
+<a href="https://www.sefaria.org"><img src="https://files.readme.io/87c5652-image.png" alt="Powered by Sefaria" height="48"></a>
+
 Open embedding models that find Jewish sources **by meaning** across Hebrew, Aramaic and English, and **KesherBench**, a
 benchmark for finding *related* sources, not just translations.
 
