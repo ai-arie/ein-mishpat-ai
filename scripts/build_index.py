@@ -15,6 +15,7 @@ usage:
   python scripts/build_index.py encode --model MODEL [--out DIR] [--shard k --num-shards n] [--batch-size 64]
   python scripts/build_index.py assemble --model MODEL [--out DIR] [--key KEY] [--name NAME]
   python scripts/build_index.py all --model MODEL [--from-hub [REPO_OR_DIR]] [--out DIR]   # the three steps in one go
+  python scripts/build_index.py encode|assemble --short --model MODEL [--out DIR]   # the short passages only
 
 MODEL: a Hugging Face name (ai-arie/ein-mishpat-ai-1.7b) or a local folder. DIR (default demo/index) receives
 corpus.parquet, the encoded parts under parts/, then passages.parquet and KEY/embeddings.npy + KEY/meta.json, which is
@@ -23,8 +24,13 @@ resumes from the parts already written. Several GPUs: start one `encode` per GPU
 --shard i --num-shards n, then `assemble`. Time for 184,648 passages on one A100: about 15 minutes with the 1.7B, about
 2 hours with the 14B; on a CPU, many hours.
 
-Rules of the index: Hebrew/Aramaic without vowel points or cantillation is what is encoded; passages under 50
-characters are left out except in the Tanakh (every verse is kept); the Torah and the Five Megillot are the Masoretic
+Short passages: outside the Tanakh (every verse of which is in the main part), passages under 50 characters are kept
+apart in short/ (short/passages.parquet, short/KEY/embeddings.npy + meta.json; step `corpus` writes corpus_short.parquet,
+`encode --short` and `assemble --short` do the rest; `all` does both parts). The fine-tuned models tend to rank such
+single lines first, ahead of the passages that answer, so the demo searches them only when asked (2026-12-03).
+Their column `pos` is the place of the passage in the reading order of both parts together.
+
+Rules of the index: Hebrew/Aramaic without vowel points or cantillation is what is encoded; the Torah and the Five Megillot are the Masoretic
 text; the freely licensed English of the same reference is shown next to a passage (English with Sefaria's "unknown"
 licence is not); every row keeps its licence. A Talmud passage that prints a Mishnah carries that Mishnah's reference
 (Sefaria's "mishnah in talmud" links) in the column `mishnah`.
@@ -61,16 +67,26 @@ def now() -> str:
 
 
 # ------------------------------------------------------------------ corpus
-def corpus_from_hub(src: str, out: Path) -> pl.DataFrame:
-    """The passages of the published index (a dataset repo or a local folder holding passages.parquet)."""
+def corpus_from_hub(src: str, out: Path) -> tuple[pl.DataFrame, pl.DataFrame | None]:
+    """The passages of the published index (a dataset repo or a local folder holding passages.parquet), and its short
+    passages (short/passages.parquet) where it has them."""
     p = Path(src)
-    if not p.exists():
-        from huggingface_hub import hf_hub_download
 
-        p = Path(hf_hub_download(src, "passages.parquet", repo_type="dataset"))
-    elif p.is_dir():
-        p = p / "passages.parquet"
-    return pl.read_parquet(p).select(COLUMNS)
+    def get(name: str) -> Path | None:
+        if p.exists():
+            f = (p if p.is_dir() else p.parent) / name
+            return f if f.exists() else None
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.utils import EntryNotFoundError
+
+        try:
+            return Path(hf_hub_download(src, name, repo_type="dataset"))
+        except EntryNotFoundError:
+            return None
+
+    main = pl.read_parquet(p if p.is_file() else get("passages.parquet")).select(COLUMNS)
+    s = get("short/passages.parquet")
+    return main, (pl.read_parquet(s).select(*COLUMNS, "pos") if s else None)
 
 
 def mishnah_in_talmud(links_path: Path, order: pl.DataFrame) -> pl.DataFrame:
@@ -105,8 +121,10 @@ def mishnah_in_talmud(links_path: Path, order: pl.DataFrame) -> pl.DataFrame:
                         schema={"id": pl.String, "mishnah": pl.List(pl.String)})
 
 
-def corpus_from_sefaria() -> pl.DataFrame:
-    """The passages from this repository's processed Sefaria download (data/processed, data/meta)."""
+def corpus_from_sefaria() -> tuple[pl.DataFrame, pl.DataFrame]:
+    """The passages from this repository's processed Sefaria download (data/processed, data/meta): the main part, and
+    the short passages (outside the Tanakh, under MIN_CHARS characters) with their place `pos` in the reading order of
+    both parts together."""
     sys.path.insert(0, str(Path(__file__).parent))
     from masoretic import masoretic  # scripts/masoretic.py: the Masoretic text of the Torah and the Five Megillot
 
@@ -131,7 +149,7 @@ def corpus_from_sefaria() -> pl.DataFrame:
     en = t.filter((pl.col("lang") == "en") & (pl.col("license") != "unknown")).select(
         "ref", pl.col("text_clean").alias("en"), pl.col("license").alias("license_en"))
     assert he["ref"].is_unique().all() and en["ref"].is_unique().all()
-    c = (he.filter((pl.col("he").str.len_chars() >= MIN_CHARS) | (pl.col("work") == "Tanakh"))
+    c = (he.with_columns(((pl.col("he").str.len_chars() < MIN_CHARS) & (pl.col("work") != "Tanakh")).alias("short"))
          .join(en, on="ref", how="left").rename({"ref": "id"}))
     order = (t.filter((pl.col("lang") == "he") & (pl.col("work") == "Bavli"))
              .sort("title", "address").select("ref"))
@@ -140,19 +158,30 @@ def corpus_from_sefaria() -> pl.DataFrame:
     # reading order: by work, then book, then chapter and verse / page and line
     rank = {w: i for i, w in enumerate(["Tanakh", "Mishnah", "Bavli", "Mishneh Torah", "Torah commentary"])}
     c = c.with_columns(pl.col("work").replace_strict(rank, return_dtype=pl.Int32).alias("_w")).sort("_w", "title", "address")
-    return c.select(COLUMNS)
+    c = c.with_row_index("pos").with_columns(pl.col("pos").cast(pl.Int64))
+    return c.filter(~pl.col("short")).select(COLUMNS), c.filter(pl.col("short")).select(*COLUMNS, "pos")
 
 
 def corpus(a: argparse.Namespace) -> None:
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
-    c = corpus_from_hub(a.from_hub, out) if a.from_hub else corpus_from_sefaria()
+    c, s = corpus_from_hub(a.from_hub, out) if a.from_hub else corpus_from_sefaria()
     assert c["id"].is_unique().all() and c["he"].null_count() == 0
     c.write_parquet(out / "corpus.parquet", compression="zstd")
     print(c.group_by("work").agg(pl.len(), pl.col("en").is_not_null().sum().alias("with_english")).sort("work"))
     print(c.group_by("license_he").len().sort("license_he"))
     print("Talmud passages that print a Mishnah:", c["mishnah"].is_not_null().sum())
     print("rows", c.height, "->", out / "corpus.parquet")
+    if s is None:
+        (out / "corpus_short.parquet").unlink(missing_ok=True)
+        print("no short passages in", a.from_hub)
+        return
+    n = c.height + s.height
+    assert s["id"].is_unique().all() and not set(s["id"]) & set(c["id"]) and s["he"].null_count() == 0
+    assert s["pos"].is_unique().all() and s["pos"].min() >= 0 and s["pos"].max() < n
+    s.write_parquet(out / "corpus_short.parquet", compression="zstd")
+    print(s.group_by("work", "license_he").len().sort("work", "license_he"))
+    print("short rows", s.height, "->", out / "corpus_short.parquet")
 
 
 # ------------------------------------------------------------------ encode
@@ -167,17 +196,21 @@ def load_model(name: str, device: str | None):
     return m
 
 
-def parts_dir(out: Path, model: str) -> Path:
-    return out / "parts" / model.replace("/", "__")
+def parts_dir(out: Path, model: str, short: bool = False) -> Path:
+    return out / ("parts_short" if short else "parts") / model.replace("/", "__")
+
+
+def corpus_file(out: Path, short: bool = False) -> Path:
+    return out / ("corpus_short.parquet" if short else "corpus.parquet")
 
 
 def encode(a: argparse.Namespace) -> None:
     out = Path(a.out)
-    c = pl.read_parquet(out / "corpus.parquet", columns=["id", "he"])
+    c = pl.read_parquet(corpus_file(out, a.short), columns=["id", "he"])
     # by length, so that a batch holds passages of similar length (less padding); shard k takes every n-th row
     c = c.with_columns(pl.col("he").str.len_chars().alias("_n")).sort("_n", "id").drop("_n")
     c = c.with_row_index("_i").filter(pl.col("_i") % a.num_shards == a.shard).drop("_i")
-    d = parts_dir(out, a.model)
+    d = parts_dir(out, a.model, a.short)
     d.mkdir(parents=True, exist_ok=True)
     size = 20_000
     todo = [j for j in range(0, c.height, size) if not (d / f"s{a.shard:02d}_{j // size:04d}.npy").exists()]
@@ -199,11 +232,16 @@ def encode(a: argparse.Namespace) -> None:
 
 # ------------------------------------------------------------------ assemble
 def assemble(a: argparse.Namespace) -> None:
-    out = Path(a.out)
-    c = pl.read_parquet(out / "corpus.parquet")
+    root = Path(a.out)
+    c = pl.read_parquet(corpus_file(root, a.short))
+    out = root / "short" if a.short else root  # the short passages: a part of their own (old apps never read it)
+    out.mkdir(exist_ok=True)
     name = a.name or a.model
     key = a.key or (re.search(r"ein-mishpat-ai-([\w.]+)$", name.rstrip("/")) or [None, Path(name).name])[1]
-    d = parts_dir(out, a.model)
+    if a.short:
+        main = pl.read_parquet(root / "passages.parquet", columns=["id"])["id"]
+        assert not set(main) & set(c["id"]) and c["pos"].max() < main.len() + c.height, "short part does not fit the main part"
+    d = parts_dir(root, a.model, a.short)
     files = sorted(f for f in d.glob("s*_*.npy") if not f.name.endswith(".tmp.npy"))
     ids = pl.concat([pl.read_parquet(f.with_suffix(".parquet")) for f in files])["id"]
     emb = np.concatenate([np.load(f) for f in files])
@@ -231,6 +269,7 @@ def assemble(a: argparse.Namespace) -> None:
     meta = {"model": name, "key": key, "rows": int(emb.shape[0]), "dim": int(emb.shape[1]), "dtype": "float16",
             "query_prefix": prompts.get("query", ""), "document_prefix": "", "min_chars": MIN_CHARS,
             "min_chars_applies_to": "all works except the Tanakh",
+            **({"part": f"short: passages under {MIN_CHARS} characters, searched only when asked"} if a.short else {}),
             "torah_text": "Masoretic (Tanach with Nikkud, vowel points removed)",
             "works": c.group_by("work").len().sort("work").to_dicts(), "built": now()}
     (out / key / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
@@ -250,12 +289,17 @@ def main() -> None:
     ap.add_argument("--num-shards", type=int, default=1)
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--device", default=None, help="cuda or cpu (default: cuda if available)")
+    ap.add_argument("--short", action="store_true", help="encode/assemble the short passages (short/)")
     a = ap.parse_args()
     if a.step in ("corpus", "all"):
         corpus(a)
     if a.step in ("encode", "all"):
         encode(a)
     if a.step in ("assemble", "all"):
+        assemble(a)
+    if a.step == "all" and not a.short and corpus_file(Path(a.out), True).exists():  # then the short part
+        a.short = True
+        encode(a)
         assemble(a)
 
 

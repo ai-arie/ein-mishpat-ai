@@ -11,7 +11,7 @@ benchmark for finding *related* sources, not just translations.
 |---|---|
 | Models | [ein-mishpat-ai-0.6b](https://huggingface.co/ai-arie/ein-mishpat-ai-0.6b) · [ein-mishpat-ai-1.7b](https://huggingface.co/ai-arie/ein-mishpat-ai-1.7b) · [ein-mishpat-ai-14b](https://huggingface.co/ai-arie/ein-mishpat-ai-14b) ([LoRA adapter](https://huggingface.co/ai-arie/ein-mishpat-ai-14b-lora)) |
 | Benchmark | [KesherBench](https://huggingface.co/datasets/ai-arie/KesherBench) |
-| Search index | [ein-mishpat-ai-index](https://huggingface.co/datasets/ai-arie/ein-mishpat-ai-index): 184,648 passages of Tanakh, Mishnah, Bavli, Mishneh Torah and the Hebrew Torah commentaries, with their vectors from each of the three models |
+| Search index | [ein-mishpat-ai-index](https://huggingface.co/datasets/ai-arie/ein-mishpat-ai-index): 184,648 passages of Tanakh, Mishnah, Bavli, Mishneh Torah and the Hebrew Torah commentaries, and apart from them 23,225 passages under 50 characters (searched only when asked), with their vectors from each of the three models |
 | Demo | a search app you run on your own computer, no GPU needed: [`demo/`](demo/) ([how to run it](#demo-search-app)) |
 | Collection | [ein-mishpat-ai](https://huggingface.co/collections/ai-arie/ein-mishpat-ai-6afc0fa20fb9a883001d53bd) (models, benchmark and index on one page) |
 | Results | on each model card (with 95% intervals) and on the KesherBench card |
@@ -72,7 +72,8 @@ time: a search then encodes only the query, about half a second for the 1.7B on 
 
 ## Demo: search app
 
-A ready-made search over 184,648 passages, with the published index, so nothing has to be encoded:
+A ready-made search over 184,648 passages (and, when you tick the box, 23,225 short ones), with the published index,
+so nothing has to be encoded:
 
 ```bash
 cd demo
@@ -162,7 +163,7 @@ Project rules. Code comments refer to them as "project rule N"; rules 1–4 are 
 2. **Split by work:** held-out sets are whole works, not random segments. A link pair is used for training only if both
    sides are in training works.
 3. **Licenses:** only Public Domain, CC0, CC-BY, CC-BY-SA, plus versions that Sefaria lists as "unknown" (used for
-   non-commercial purposes only and not redistributed, except the Hebrew text of 1,307 Torah-commentary passages in
+   non-commercial purposes only and not redistributed, except the Hebrew text of 1,491 Torah-commentary passages in
    the search index, marked `unknown` per row; see the model cards). No non-commercial translations anywhere.
 4. **Synthetic text never enters evaluation:** LLM-written text is tagged and kept out of every evaluation set.
 5. **Reproduce before trusting:** the evaluation harness reproduces the published Sefaria leaderboard numbers exactly.
@@ -221,7 +222,7 @@ python scripts/kesher_jobs.py <name> <model> --split test   # encode + evaluate 
 python scripts/eval_regression.py --config configs/eval/regression_clean.yaml <model>
 python scripts/strict_gold.py                    # test scores counting only answers in held-out works
 
-# 6. the search index of the demo (encodes 184,648 passages; about 15 minutes on one A100)
+# 6. the search index of the demo (encodes 184,648 passages + 23,225 short ones; about 15 minutes on one A100)
 python scripts/build_index.py all --model ai-arie/ein-mishpat-ai-1.7b
 ```
 
@@ -252,3 +253,11 @@ Compute resources were provided by the hessian.AI Innovation Lab, funded by the 
   url    = {https://huggingface.co/ai-arie}
 }
 ```
+
+---
+
+> דְּרָכֶיהָ דַרְכֵי נֹעַם וְכָל נְתִיבוֹתֶיהָ שָׁלוֹם
+>
+> *Her ways are ways of pleasantness, and all her paths are peace.*
+>
+> — Proverbs 3:17

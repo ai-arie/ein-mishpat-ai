@@ -28,6 +28,7 @@ ARGS, _ = _ap.parse_known_args()
 ix = Index(models=[m.strip() for m in ARGS.models.split(",") if m.strip()], device=ARGS.device, model_dir=ARGS.model_dir)
 for _m in ix.models:
     ix.model[_m].encode(["warm-up"], prompt_name="query")
+SHORT = ix.has_short()  # the index has its short passages (short/): offer them, off by default (2026-12-03)
 MODEL_LABELS = {"0.6b": "0.6B (fastest)", "1.7b": "1.7B (default)", "14b": "14B (best on topics)"}
 WORKS = ix.works
 LIC = {"public_domain": "Public Domain", "cc0": "CC0", "cc_by": "CC-BY", "cc_by_sa": "CC-BY-SA",
@@ -72,9 +73,13 @@ HOWTO = """
 - The score is the similarity between your query and the passage (higher is closer). Compare scores within one
   search, not between searches.
 
+**Short passages**
+- Outside the Tanakh, passages under 50 characters, often a single line of the Talmud such as *וחכמים אומרים עד
+  חצות*, are left out unless you tick *Also search passages under 50 characters*. The models tend to put such lines
+  first, ahead of the passages that answer, so they are off by default. Every verse of the Tanakh is always searched.
+
 **Where it is weak**
-- Two-word topics, and queries of only a few words. Outside the Tanakh, passages under 50 characters are not in this
-  index; every verse of the Tanakh is.
+- Two-word topics, and queries of only a few words.
 - It is a finding aid. Check every result in the sources; it rules on nothing.
 """
 
@@ -88,6 +93,8 @@ def card(r: dict, n: int, show_rank: bool) -> str:
     head = f"<b>{n}. {link(r['ref'])}</b> · {LAYER_NAMES[r['layer']]} · score {r['score']:.3f}"
     if show_rank:
         head += f" · rank {r['rank']}"
+    if r.get("short"):
+        head += " · short passage"
     notes = []
     if r["printed_in"]:
         notes.append("as printed in the Talmud at " + ", ".join(link(x) for x in r["printed_in"]))
@@ -119,10 +126,11 @@ def render(rows: list[dict], order: str) -> str:
     return "\n".join(out)
 
 
-def go(query: str, works: list[str], kind: str, order_label: str, merge: bool, model: str | None = None) -> str:
+def go(query: str, works: list[str], kind: str, order_label: str, merge: bool, model: str | None = None,
+       short: bool = False) -> str:
     order = ORDERS[order_label]
     rows = ix.search(query, works=works or WORKS, k=10, order=order, merge_mishnah=merge, prompt_name=KINDS[kind],
-                     model=model or ix.models[0])
+                     model=model or ix.models[0], short=bool(short))
     return render(rows, order)
 
 
@@ -136,7 +144,8 @@ def footer() -> str:
             "[Sefaria](https://www.sefaria.org), each under its own license (shown per result; CC-BY-SA texts remain "
             "CC-BY-SA); credits in `ATTRIBUTION.md` of the index. "
             f"Index: {meta['rows']:,} passages ({counts}); Tanakh in the Masoretic text, every verse; elsewhere "
-            f"passages under {meta['min_chars']} characters are left out.")
+            f"passages under {meta['min_chars']} characters are left out"
+            + (", unless ticked." if SHORT else "."))
 
 
 def build_ui():
@@ -155,6 +164,8 @@ def build_ui():
                          visible=len(ix.models) > 1)
         works = gr.CheckboxGroup([(LAYER_NAMES[w], w) for w in WORKS], value=WORKS, label="Search in")
         merge = gr.Checkbox(True, label="Show a Mishnah printed in the Talmud as that Mishnah")
+        short = gr.Checkbox(False, label="Also search passages under 50 characters (single lines; they tend to push "
+                            "the passages that answer down)", visible=SHORT)
         out = gr.HTML()
         gr.Examples(EXAMPLES_EN, inputs=q, label="Try a question in English")
         gr.Examples(EXAMPLES_HE, inputs=q, label="Try a question in Hebrew")
@@ -163,10 +174,10 @@ def build_ui():
         with gr.Accordion("How to use it, and what it is good for", open=False):
             gr.Markdown(HOWTO)
         gr.Markdown(footer())
-        inputs = [q, works, kind, order, merge, model]
+        inputs = [q, works, kind, order, merge, model, short]
         btn.click(go, inputs, out)
         q.submit(go, inputs, out)
-        for c in (kind, order, merge, model):
+        for c in (kind, order, merge, model, short):
             c.change(go, inputs, out)
     return demo
 

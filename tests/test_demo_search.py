@@ -84,6 +84,49 @@ def test_works_filter_and_exclude():
     assert "Berakhot 2b:8" not in [x["id"] for x in ix.search("q", exclude=["Berakhot 2b:8"])]
 
 
+def test_short_passages_only_when_asked():
+    """Rows from n_main on are the short part (2026-12-03): left out by default, searched with short=True, and
+    merged into the printed Mishnah in reading order (the main part's order + their `pos`)."""
+    m = _module()
+    rows = [r for r in ROWS if r[0] != "Berakhot 2a:2"] + [("Berakhot 2a:2", "Bavli", ["Mishnah Berakhot 1:1"])]
+    scores = [0.65, 0.58, 0.57, 0.45, 0.54, 0.30, 0.10, 0.70]  # the short line scores highest
+    ix = _index(m, rows, scores)
+    ix.n_main = len(rows) - 1
+    ix._row = {"Berakhot 2a:1": 2, "Berakhot 2a:2": 3}  # reading order: 2a:1 before 2a:2
+    off = ix.search("q", k=10)
+    assert all(not x["short"] for x in off) and "Berakhot 2a:2" not in [x["id"] for x in off]
+    assert all(x["short"] is False for x in ix.search("q", k=10, merge_mishnah=False))
+    on = ix.search("q", k=10, merge_mishnah=False, short=True)
+    assert on[0]["id"] == "Berakhot 2a:2" and on[0]["short"] and not on[1]["short"]
+    merged = ix.search("q", k=10, short=True)
+    hit = merged[0]
+    assert hit["ref"] == "Mishnah Berakhot 1:1" and hit["id"] == "Berakhot 2a:2"
+    assert hit["printed_in"] == ["Berakhot 2a:1", "Berakhot 2a:2"]
+
+
+def test_index_without_short_part_ignores_short():
+    m = _module()
+    ix = _index(m, ROWS, SCORES)
+    ix.load_short = lambda: False
+    assert [x["id"] for x in ix.search("q", short=True)] == [x["id"] for x in ix.search("q")]
+
+
+def test_short_part_fits_the_main_part():
+    """The built short part: disjoint from the main part, positions fill the reading order of both exactly."""
+    d = ROOT / "artifacts/index_build"
+    if not (d / "short/passages.parquet").exists():
+        pytest.skip("short part not built")
+    main = pl.read_parquet(d / "passages.parquet", columns=["id", "work"])
+    s = pl.read_parquet(d / "short/passages.parquet", columns=["id", "work", "he", "pos"])
+    assert not set(main["id"]) & set(s["id"])
+    assert s["pos"].is_unique().all() and s["pos"].min() >= 0 and s["pos"].max() < main.height + s.height
+    assert (s["he"].str.len_chars() < 50).all() and "Tanakh" not in set(s["work"])
+    for k in ("0.6b", "1.7b", "14b"):
+        f = d / "short" / k / "embeddings.npy"
+        if f.exists():
+            assert np.load(f, mmap_mode="r").shape[0] == s.height
+
+
 def test_join_refs():
     m = _module()
     assert m._join_refs(["Mishnah Makkot 1:7", "Mishnah Makkot 1:8"]) == "Mishnah Makkot 1:7-8"
@@ -91,13 +134,14 @@ def test_join_refs():
     assert m._join_refs(["Mishnah Berakhot 1:1"]) == "Mishnah Berakhot 1:1"
 
 
-@pytest.mark.parametrize("idx", ["demo/index", "release/space/index", "release/datasets/ein-mishpat-ai-index"])
+@pytest.mark.parametrize("idx", ["demo/index", "release/space/index", "release/datasets/ein-mishpat-ai-index",
+                                 "artifacts/index_build/short", "release/datasets/ein-mishpat-ai-index/short"])
 def test_index_licences(idx):
     f = ROOT / idx / "passages.parquet"
     if not f.exists():
         pytest.skip(f"{idx} not built")
     p = pl.read_parquet(f, columns=["license_he", "license_en", "en"])
-    allowed = {"public_domain", "cc0", "cc_by", "cc_by_sa", "unknown"}  # "unknown": Hebrew of 1,307 commentaries
+    allowed = {"public_domain", "cc0", "cc_by", "cc_by_sa", "unknown"}  # "unknown": Hebrew of 1,307 commentaries (+184 in short/)
     assert set(p["license_he"].unique().to_list()) <= allowed
     en = p.filter(pl.col("en").is_not_null())
     assert set(en["license_en"].unique().to_list()) <= allowed - {"unknown"}  # no "unknown" English is shown
