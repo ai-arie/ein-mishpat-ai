@@ -19,7 +19,9 @@ benchmark for finding *related* sources, not just translations.
 ## What it does
 
 - **Translation matching** (Sefaria's [Rabbinic Embedding Bench](https://huggingface.co/spaces/Sefaria/Rabbinic-Embedding-Bench)):
-  the 14B and 1.7B models reach 96.8% and 96.7% Recall@1, ahead of the published #1 (Gemini Embedding 001, 93.9%).
+  the 14B and 1.7B models reach 96.8% and 96.7% Recall@1 and are listed first and second on Sefaria's leaderboard
+  (as of 2026-12-11; evaluated by Sefaria with its own benchmark code), ahead of the best result before them (Gemini
+  Embedding 001, 93.9%).
 - **Finding related sources** (KesherBench): the Talmud sources of a Mishneh Torah ruling, the verse a commentary
   explains, Bavli ↔ Yerushalmi parallels, the key sources of a topic. Even the 0.6B model beats F2LLM-v2-14B, the best
   of the open models tested, which is 23 times larger.
@@ -132,7 +134,7 @@ sources to check, it does not rule.
 | BGE-M3 | 0.6B | 36.4% | 0.251 | 0.169 | 11.7% / 5.5% † |
 | multilingual-e5-large | 0.6B | 19.8% | 0.224 | 0.103 | 25.9% / 0.7% † |
 | BM25 (keyword search) | — | — | — | — | 36.0% / — |
-| Gemini Embedding 001 (API; published leaderboard #1 on 2026-11-08, not run here) | — | 93.9% (published) | — | — | — |
+| Gemini Embedding 001 (API; leaderboard #1 before our models were added, not run here) | — | 93.9% (published) | — | — | — |
 
 KesherBench score = mean nDCG@10 over 8 settings; "English question → Hebrew source" = its three English → Hebrew settings; topic → sources = share of Sefaria topic pages with a listed source in the top 10. 95% intervals (over queries) are on the model cards; every model was trained once (one seed). The 14B and the 1.7B are not clearly different on the KesherBench score. † = topic search measured on the pool as it was before the Torah passages were given the Masoretic text (see "The Torah text" below); for the base models measured both ways the change was at most 0.3 points.
 

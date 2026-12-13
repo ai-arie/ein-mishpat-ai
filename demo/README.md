@@ -47,6 +47,28 @@ The 1.7B is close to the 14B on finding related sources; the 14B is clearly bett
 - `EIN_INDEX=/path/to/index`: use an index folder you built yourself (see "Build the index yourself").
 - `GRADIO_SERVER_PORT=7861`, `GRADIO_SERVER_NAME=0.0.0.0`: another port, or reachable from other computers.
 
+### On a laptop
+
+- **Memory decides the model.** 16 GB or more: the default 1.7b. 8 GB: `python app.py --models 0.6b` (the 1.7b
+  would swap heavily). If the app is killed while loading, it ran out of memory: start it with the 0.6b.
+- **Disk:** about 5 GB for the 1.7b (2 GB for the 0.6b), in the Hugging Face cache (`~/.cache/huggingface`).
+- **Python 3.10 or 3.11**, in a virtual environment. macOS's own `python3` is often older and Homebrew's often newer;
+  [uv](https://docs.astral.sh/uv/) gets the right one without touching the system:
+
+  ```bash
+  cd ein-mishpat-ai/demo
+  uv venv --python 3.11 .venv
+  source .venv/bin/activate          # Windows: .venv\Scripts\activate
+  uv pip install -r requirements.txt
+  python app.py
+  ```
+
+- **CPU only.** Keep the default `--device cpu`; Apple's GPU backend (`mps`) is not supported. The times in the table
+  were measured on Linux; a recent laptop should be in the same range.
+- **Offline:** after the first start everything is cached, so `HF_HUB_OFFLINE=1 python app.py` starts without internet.
+- **To remove it again:** delete the `ein-mishpat-ai` folder and, in `~/.cache/huggingface/hub`, the folders
+  `models--ai-arie--ein-mishpat-ai-*` and `datasets--ai-arie--ein-mishpat-ai-index`.
+
 ## How to use it
 
 - **Ask a question** in English or Hebrew, for example *Until what time may the evening Shema be recited?* or
